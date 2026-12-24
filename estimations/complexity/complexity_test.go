@@ -38,7 +38,12 @@ func TestClassifyOS(t *testing.T) {
 		{"Debian GNU/Linux 11 is Hard", "Debian GNU/Linux 11 (64-bit)", 3},
 		{"AlmaLinux 9 is Hard", "AlmaLinux 9 (64-bit)", 3},
 		{"FreeBSD is Hard", "FreeBSD (64-bit)", 3},
-		{"VMware Photon OS is Hard", "VMware Photon OS (64-bit)", 3},
+		{"Photon OS", "Photon OS", -1},
+		{"Photon CRX", "Photon CRX", -1},
+		{"mixed case Photon CRX", "vmware PHOTON crx (64-bit)", -1},
+		{"ESXi 8", "VMware ESXi 8.0 or later", -1},
+		{"ESXi 6.5", "VMware ESXi 6.5 or later", -1},
+		{"ESXi 6.x", "VMware ESXi 6.x", -1},
 		{"Amazon Linux 2 is Hard", "Amazon Linux 2 (64-bit)", 3},
 		{"CoreOS Linux is Hard", "CoreOS Linux (64-bit)", 3},
 		{"Apple macOS is Hard", "Apple macOS (64-bit)", 3},
@@ -104,7 +109,7 @@ func TestClassifyOSInventoryNames(t *testing.T) {
 		{"SUSE Linux Enterprise 11 64-bit", "SUSE Linux Enterprise 11 (64-bit)", 3},
 		{"SUSE Linux Enterprise 12 64-bit", "SUSE Linux Enterprise 12 (64-bit)", 2},
 		{"Ubuntu Linux 64-bit", "Ubuntu Linux (64-bit)", 3},
-		{"VMware Photon OS 64-bit", "VMware Photon OS (64-bit)", 3},
+		{"VMware Photon OS 64-bit", "VMware Photon OS (64-bit)", -1},
 		{"RHEL 10 64-bit", "Red Hat Enterprise Linux 10 (64-bit)", 1},
 		{"Oracle Linux 4 64-bit", "Oracle Linux 4 (64-bit)", 2},
 		{"Oracle Linux 8 64-bit", "Oracle Linux 8 (64-bit)", 1},
@@ -170,7 +175,7 @@ func TestOSBreakdown(t *testing.T) {
 	}{
 		{
 			name: "empty input includes all scores with zero counts",
-			want: []OSDifficultyEntry{{Score: 0}, {Score: 1}, {Score: 2}, {Score: 3}, {Score: 4}},
+			want: []OSDifficultyEntry{{Score: 0}, {Score: 1}, {Score: 2}, {Score: 3}, {Score: 4}, {Score: -1}},
 		},
 		{
 			name: "accumulates VM counts by score",
@@ -180,7 +185,7 @@ func TestOSBreakdown(t *testing.T) {
 				{Name: "CentOS 7 (64-bit)", Count: 30},
 				{Name: "FreeBSD (64-bit)", Count: 10},
 			},
-			want: []OSDifficultyEntry{{Score: 0}, {Score: 1, VMCount: 180}, {Score: 2}, {Score: 3, VMCount: 10}, {Score: 4}},
+			want: []OSDifficultyEntry{{Score: 0}, {Score: 1, VMCount: 180}, {Score: 2}, {Score: 3, VMCount: 10}, {Score: 4}, {Score: -1}},
 		},
 		{
 			name: "unrecognised names have score zero",
@@ -188,18 +193,19 @@ func TestOSBreakdown(t *testing.T) {
 				{Name: "Other (64-bit)", Count: 5},
 				{Name: "Other Linux (64-bit)", Count: 3},
 			},
-			want: []OSDifficultyEntry{{Score: 0, VMCount: 8}, {Score: 1}, {Score: 2}, {Score: 3}, {Score: 4}},
+			want: []OSDifficultyEntry{{Score: 0, VMCount: 8}, {Score: 1}, {Score: 2}, {Score: 3}, {Score: 4}, {Score: -1}},
 		},
 		{
-			name: "all five tiers",
+			name: "all six categories",
 			entries: []VMOsEntry{
 				{Name: "Other (64-bit)", Count: 1},
 				{Name: "Red Hat Enterprise Linux 9 (64-bit)", Count: 10},
 				{Name: "Microsoft Windows Server 2022 (64-bit)", Count: 5},
 				{Name: "Ubuntu Linux (64-bit)", Count: 3},
 				{Name: "Microsoft SQL Server 2019", Count: 2},
+				{Name: "Photon OS", Count: 7},
 			},
-			want: []OSDifficultyEntry{{Score: 0, VMCount: 1}, {Score: 1, VMCount: 10}, {Score: 2, VMCount: 5}, {Score: 3, VMCount: 3}, {Score: 4, VMCount: 2}},
+			want: []OSDifficultyEntry{{Score: 0, VMCount: 1}, {Score: 1, VMCount: 10}, {Score: 2, VMCount: 5}, {Score: 3, VMCount: 3}, {Score: 4, VMCount: 2}, {Score: -1, VMCount: 7}},
 		},
 	}
 	for _, tc := range cases {
@@ -293,6 +299,7 @@ func TestOSNameBreakdown(t *testing.T) {
 		{
 			name: "one row per input in score then name order",
 			entries: []VMOsEntry{
+				{Name: "Photon OS", Count: 2},
 				{Name: "Red Hat Enterprise Linux 9 (64-bit)", Count: 100},
 				{Name: "CentOS 7 (64-bit)", Count: 20},
 				{Name: "FreeBSD (64-bit)", Count: 5},
@@ -301,6 +308,7 @@ func TestOSNameBreakdown(t *testing.T) {
 				{Name: "CentOS 7 (64-bit)", Score: 1, VMCount: 20},
 				{Name: "Red Hat Enterprise Linux 9 (64-bit)", Score: 1, VMCount: 100},
 				{Name: "FreeBSD (64-bit)", Score: 3, VMCount: 5},
+				{Name: "Photon OS", Score: -1, VMCount: 2},
 			},
 		},
 		{
@@ -354,13 +362,25 @@ func TestOSNameBreakdownMatchesOSBreakdown(t *testing.T) {
 	}
 }
 
+func TestEstimationEligibility(t *testing.T) {
+	for _, score := range []Score{0, 1, 2, 3, 4} {
+		if !IsEstimationEligible(score) {
+			t.Errorf("expected score %d to be estimated", score)
+		}
+	}
+	if IsEstimationEligible(ClassifyOS("VMware Photon OS")) {
+		t.Error("infrastructure VMs should be excluded from estimates")
+	}
+}
+
 func TestCombineComplexity(t *testing.T) {
-	want := [5][4]Score{
-		{0, 0, 0, 0},
-		{1, 1, 3, 3},
-		{2, 2, 3, 3},
-		{2, 2, 3, 3},
-		{4, 4, 4, 4},
+	want := map[Score][4]Score{
+		0:  {0, 0, 0, 0},
+		1:  {1, 1, 3, 3},
+		2:  {2, 2, 3, 3},
+		3:  {2, 2, 3, 3},
+		4:  {4, 4, 4, 4},
+		-1: {-1, -1, -1, -1},
 	}
 	for osScore, row := range want {
 		for diskIndex, score := range row {

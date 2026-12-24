@@ -6,15 +6,16 @@ Pure, stateless functions for scoring VM migration complexity. No dependency on 
 
 Scores express how much effort a migration is expected to require. Two independent dimensions are scored: OS type and disk size.
 
-| Score | Label | Meaning |
-|---|---|---|
-| 0 | Unknown | OS not recognised; complexity cannot be assessed |
-| 1 | Easy | Straightforward migration, minimal intervention expected |
-| 2 | Medium | Standard migration, some attention required |
-| 3 | Hard | Complex migration, significant effort expected |
-| 4 | White Glove | Requires manual intervention and special handling |
+| Score | Go constant | Label | Meaning |
+|---|---|---|---|
+| 0 | `ScoreUnsupported` | Unknown | OS not recognised; complexity cannot be assessed |
+| 1 | `ScoreLevel1` | Easy | Straightforward migration, minimal intervention expected |
+| 2 | `ScoreLevel2` | Medium | Standard migration, some attention required |
+| 3 | `ScoreLevel3` | Hard | Complex migration, significant effort expected |
+| 4 | `ScoreLevel4` | White Glove | Requires manual intervention and special handling |
+| -1 | `ScoreOutOfScope` | Out of scope | Infrastructure VM excluded from migration estimates |
 
-OS scores run 0–4. Disk scores run 1–4 (unknown does not apply to disk size).
+OS and combined scores are 0–4 and -1. Only scores 1–4 rank migration effort. Disk scores run 1–4.
 
 ---
 
@@ -58,7 +59,6 @@ The full keyword-to-score mapping:
 | Microsoft Windows | XP, Vista, 7, 8 |
 | Oracle Solaris | 10, 11 |
 | FreeBSD | all |
-| VMware Photon OS | all |
 | Amazon Linux 2 | all |
 | CoreOS Linux | all |
 | Apple macOS | all |
@@ -68,6 +68,10 @@ The full keyword-to-score mapping:
 | OS family | Matched versions |
 |---|---|
 | Microsoft SQL | all (database workload) |
+
+### Score -1 — Out of scope
+
+The keywords `Photon OS`, `Photon CRX`, and `VMware ESXi` identify VMware infrastructure. These VMs appear in the OS and combined breakdowns with score -1 for every disk tier. Exclude their count and storage from migration estimates.
 
 ### Score 0 — Unknown
 
@@ -95,7 +99,8 @@ Any OS name that does not match a keyword in the table above. Examples: "Other (
 | Function | Returns | Description |
 |---|---|---|
 | `ClassifyOS(osName)` | `Score` | Score for a single OS name string |
-| `OSBreakdown(entries)` | `[]OSDifficultyEntry` | VM counts aggregated by score (0–4), always 5 entries |
+| `IsEstimationEligible(score)` | `bool` | Whether to include this category in migration estimates |
+| `OSBreakdown(entries)` | `[]OSDifficultyEntry` | VM counts aggregated by score (0–4 and -1), always 6 entries |
 | `OSNameBreakdown(entries)` | `[]OSNameEntry` | One entry per distinct OS name with its score and VM count |
 | `OSRatings(entries)` | `map[string]Score` | OS name → score map (no VM counts) |
 | `ScoreDiskTierLabel(label)` | `Score` | Score for a single disk tier label |
