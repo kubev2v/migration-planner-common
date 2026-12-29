@@ -1,128 +1,141 @@
 package complexity
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
 
-// Score is a numeric complexity level. Lower values indicate simpler migrations.
-// OS scores run 0–4; disk scores run 1–4.
+// Score represents a complexity category. Scores 1–4 indicate increasing effort.
+// OS and combined scores also include unknown (0) and out of scope (-1).
 type Score = int
 
+// Only levels 1–4 rank migration effort. Unsupported OSes still contribute
+// to estimates. Out-of-scope VMs appear only in the inventory and breakdowns.
+const (
+	ScoreUnsupported Score = 0
+	ScoreLevel1      Score = 1
+	ScoreLevel2      Score = 2
+	ScoreLevel3      Score = 3
+	ScoreLevel4      Score = 4
+	ScoreOutOfScope  Score = -1
+)
+
+// IsEstimationEligible keeps unknown workloads in estimates and excludes infrastructure.
+func IsEstimationEligible(score Score) bool {
+	return score != ScoreOutOfScope
+}
+
 // OSScores lists all valid OS complexity scores in canonical order.
-var OSScores = []Score{0, 1, 2, 3, 4}
+var OSScores = []Score{ScoreUnsupported, ScoreLevel1, ScoreLevel2, ScoreLevel3, ScoreLevel4, ScoreOutOfScope}
 
 // DiskScores lists all valid disk complexity scores in canonical order.
-var DiskScores = []Score{1, 2, 3, 4}
+var DiskScores = []Score{ScoreLevel1, ScoreLevel2, ScoreLevel3, ScoreLevel4}
 
 // OSDifficultyScores maps OS name substrings to numeric complexity scores.
 // ClassifyOS checks whether each key is a case-insensitive substring of the VM's OS name.
 //
 // When multiple keys match the same OS name, all matching keys carry the same score,
 // so non-deterministic map iteration order does not affect the result.
-//
-// Score semantics:
-//
-//	0 = unknown (no key matched)
-//	1 = score 1 easiest
-//	2 = score 2
-//	3 = score 3
-//	4 = score 4 hardest
 var OSDifficultyScores = map[string]Score{
 	// --- Red Hat Enterprise Linux ---
-	"Red Hat Enterprise Linux 4":  2,
-	"Red Hat Enterprise Linux 5":  2,
-	"Red Hat Enterprise Linux 6":  1,
-	"Red Hat Enterprise Linux 7":  1,
-	"Red Hat Enterprise Linux 8":  1,
-	"Red Hat Enterprise Linux 9":  1,
-	"Red Hat Enterprise Linux 10": 1,
-	"Red Hat Fedora":              1,
+	"Red Hat Enterprise Linux 4":  ScoreLevel2,
+	"Red Hat Enterprise Linux 5":  ScoreLevel2,
+	"Red Hat Enterprise Linux 6":  ScoreLevel1,
+	"Red Hat Enterprise Linux 7":  ScoreLevel1,
+	"Red Hat Enterprise Linux 8":  ScoreLevel1,
+	"Red Hat Enterprise Linux 9":  ScoreLevel1,
+	"Red Hat Enterprise Linux 10": ScoreLevel1,
+	"Red Hat Fedora":              ScoreLevel1,
 
 	// --- CentOS ---
-	"CentOS 4": 2,
-	"CentOS 5": 2,
-	"CentOS 6": 1,
-	"CentOS 7": 1,
-	"CentOS 8": 1,
-	"CentOS 9": 1,
+	"CentOS 4": ScoreLevel2,
+	"CentOS 5": ScoreLevel2,
+	"CentOS 6": ScoreLevel1,
+	"CentOS 7": ScoreLevel1,
+	"CentOS 8": ScoreLevel1,
+	"CentOS 9": ScoreLevel1,
 
 	// --- Oracle Linux ---
-	"Oracle Linux 4": 2,
-	"Oracle Linux 5": 2,
-	"Oracle Linux 6": 1,
-	"Oracle Linux 7": 1,
-	"Oracle Linux 8": 1,
-	"Oracle Linux 9": 1,
+	"Oracle Linux 4": ScoreLevel2,
+	"Oracle Linux 5": ScoreLevel2,
+	"Oracle Linux 6": ScoreLevel1,
+	"Oracle Linux 7": ScoreLevel1,
+	"Oracle Linux 8": ScoreLevel1,
+	"Oracle Linux 9": ScoreLevel1,
 
 	// --- Rocky Linux ---
-	"Rocky Linux 8": 1,
-	"Rocky Linux 9": 1,
+	"Rocky Linux 8": ScoreLevel1,
+	"Rocky Linux 9": ScoreLevel1,
 
 	// --- AlmaLinux ---
-	"AlmaLinux 8": 3,
-	"AlmaLinux 9": 3,
+	"AlmaLinux 8": ScoreLevel3,
+	"AlmaLinux 9": ScoreLevel3,
 
 	// --- SUSE Linux Enterprise ---
-	"SUSE Linux Enterprise 8":  3,
-	"SUSE Linux Enterprise 9":  3,
-	"SUSE Linux Enterprise 10": 3,
-	"SUSE Linux Enterprise 11": 3,
-	"SUSE Linux Enterprise 12": 2,
-	"SUSE Linux Enterprise 15": 2,
-	"SUSE openSUSE":            3,
+	"SUSE Linux Enterprise 8":  ScoreLevel3,
+	"SUSE Linux Enterprise 9":  ScoreLevel3,
+	"SUSE Linux Enterprise 10": ScoreLevel3,
+	"SUSE Linux Enterprise 11": ScoreLevel3,
+	"SUSE Linux Enterprise 12": ScoreLevel2,
+	"SUSE Linux Enterprise 15": ScoreLevel2,
+	"SUSE openSUSE":            ScoreLevel3,
 
 	// --- Ubuntu ---
-	"Ubuntu Linux 18.04": 3,
-	"Ubuntu Linux 20.04": 3,
-	"Ubuntu Linux 22.04": 3,
-	"Ubuntu Linux 24.04": 3,
-	"Ubuntu Linux":       3,
+	"Ubuntu Linux 18.04": ScoreLevel3,
+	"Ubuntu Linux 20.04": ScoreLevel3,
+	"Ubuntu Linux 22.04": ScoreLevel3,
+	"Ubuntu Linux 24.04": ScoreLevel3,
+	"Ubuntu Linux":       ScoreLevel3,
 
 	// --- Debian ---
-	"Debian GNU/Linux 5":  3,
-	"Debian GNU/Linux 6":  3,
-	"Debian GNU/Linux 7":  3,
-	"Debian GNU/Linux 8":  3,
-	"Debian GNU/Linux 9":  3,
-	"Debian GNU/Linux 10": 3,
-	"Debian GNU/Linux 11": 3,
-	"Debian GNU/Linux 12": 3,
+	"Debian GNU/Linux 5":  ScoreLevel3,
+	"Debian GNU/Linux 6":  ScoreLevel3,
+	"Debian GNU/Linux 7":  ScoreLevel3,
+	"Debian GNU/Linux 8":  ScoreLevel3,
+	"Debian GNU/Linux 9":  ScoreLevel3,
+	"Debian GNU/Linux 10": ScoreLevel3,
+	"Debian GNU/Linux 11": ScoreLevel3,
+	"Debian GNU/Linux 12": ScoreLevel3,
 
 	// --- Windows Server ---
-	"Windows Server 2000":    3,
-	"Windows Server 2003":    3,
-	"Windows Server 2008 R2": 3,
-	"Windows Server 2008":    3,
-	"Windows Server 2012 R2": 3,
-	"Windows Server 2012":    3,
-	"Windows Server 2016":    2,
-	"Windows Server 2019":    2,
-	"Windows Server 2022":    2,
-	"Windows Server 2025":    2,
+	"Windows Server 2000":    ScoreLevel3,
+	"Windows Server 2003":    ScoreLevel3,
+	"Windows Server 2008 R2": ScoreLevel3,
+	"Windows Server 2008":    ScoreLevel3,
+	"Windows Server 2012 R2": ScoreLevel3,
+	"Windows Server 2012":    ScoreLevel3,
+	"Windows Server 2016":    ScoreLevel2,
+	"Windows Server 2019":    ScoreLevel2,
+	"Windows Server 2022":    ScoreLevel2,
+	"Windows Server 2025":    ScoreLevel2,
 
 	// --- Windows Desktop ---
-	"Windows XP":    3,
-	"Windows Vista": 3,
-	"Windows 7":     3,
-	"Windows 8":     3,
-	"Windows 10":    2,
-	"Windows 11":    2,
+	"Windows XP":    ScoreLevel3,
+	"Windows Vista": ScoreLevel3,
+	"Windows 7":     ScoreLevel3,
+	"Windows 8":     ScoreLevel3,
+	"Windows 10":    ScoreLevel2,
+	"Windows 11":    ScoreLevel2,
 
 	// --- Oracle Solaris ---
-	"Oracle Solaris 10": 3,
-	"Oracle Solaris 11": 3,
+	"Oracle Solaris 10": ScoreLevel3,
+	"Oracle Solaris 11": ScoreLevel3,
 
 	// --- FreeBSD ---
-	"FreeBSD": 3,
+	"FreeBSD": ScoreLevel3,
+
+	// --- VMware infrastructure ---
+	"Photon OS":   ScoreOutOfScope,
+	"Photon CRX":  ScoreOutOfScope,
+	"VMware ESXi": ScoreOutOfScope,
 
 	// --- Other explicitly-rated OSes ---
-	"VMware Photon OS": 3,
-	"Amazon Linux 2":   3,
-	"CoreOS Linux":     3,
-	"Apple macOS":      3,
+	"Amazon Linux 2": ScoreLevel3,
+	"CoreOS Linux":   ScoreLevel3,
+	"Apple macOS":    ScoreLevel3,
 
-	"Microsoft SQL": 4,
+	"Microsoft SQL": ScoreLevel4,
 }
 
 // DiskSizeScores maps disk tier label strings to numeric complexity scores.
@@ -140,43 +153,74 @@ var OSDifficultyScores = map[string]Score{
 // when DiskComplexityTier is absent.
 var DiskSizeScores = map[string]Score{
 	// New complexity-tier labels (used by DiskComplexityTier in new snapshots)
-	"0-10TiB":  1,
-	"10-20TiB": 2,
-	"20-50TiB": 3,
-	"50+TiB":   4,
+	"0-10TiB":  ScoreLevel1,
+	"10-20TiB": ScoreLevel2,
+	"20-50TiB": ScoreLevel3,
+	"50+TiB":   ScoreLevel4,
 	// Legacy labels — retained for backward-compat fallback on old inventory snapshots
 	// that only have DiskSizeTier with the original four-bucket labels.
-	"Easy (0-10TB)":       1,
-	"Medium (10-20TB)":    2,
-	"Hard (20-50TB)":      3,
-	"White Glove (>50TB)": 4,
+	"Easy (0-10TB)":       ScoreLevel1,
+	"Medium (10-20TB)":    ScoreLevel2,
+	"Hard (20-50TB)":      ScoreLevel3,
+	"White Glove (>50TB)": ScoreLevel4,
 }
 
 // ComplexityMatrix maps OS complexity score (outer key) to disk complexity score
 // (inner key) to the combined migration complexity score.
 //
-// OS scores  — 0: unknown, 1: easy, 2: medium, 3: hard, 4: database/white-glove
+// OS scores  — 0: unknown, 1: easy, 2: medium, 3: hard, 4: database/white-glove, -1: out of scope
 // Disk scores — 1: 0-10 TB, 2: 10-20 TB, 3: 20-50 TB, 4: >50 TB
 var ComplexityMatrix = map[Score]map[Score]Score{
-	0: {1: 0, 2: 0, 3: 0, 4: 0},
-	1: {1: 1, 2: 1, 3: 3, 4: 3},
-	2: {1: 2, 2: 2, 3: 3, 4: 3},
-	3: {1: 2, 2: 2, 3: 3, 4: 3},
-	4: {1: 4, 2: 4, 3: 4, 4: 4},
+	ScoreUnsupported: {
+		ScoreLevel1: ScoreUnsupported,
+		ScoreLevel2: ScoreUnsupported,
+		ScoreLevel3: ScoreUnsupported,
+		ScoreLevel4: ScoreUnsupported,
+	},
+	ScoreLevel1: {
+		ScoreLevel1: ScoreLevel1,
+		ScoreLevel2: ScoreLevel1,
+		ScoreLevel3: ScoreLevel3,
+		ScoreLevel4: ScoreLevel3,
+	},
+	ScoreLevel2: {
+		ScoreLevel1: ScoreLevel2,
+		ScoreLevel2: ScoreLevel2,
+		ScoreLevel3: ScoreLevel3,
+		ScoreLevel4: ScoreLevel3,
+	},
+	ScoreLevel3: {
+		ScoreLevel1: ScoreLevel2,
+		ScoreLevel2: ScoreLevel2,
+		ScoreLevel3: ScoreLevel3,
+		ScoreLevel4: ScoreLevel3,
+	},
+	ScoreLevel4: {
+		ScoreLevel1: ScoreLevel4,
+		ScoreLevel2: ScoreLevel4,
+		ScoreLevel3: ScoreLevel4,
+		ScoreLevel4: ScoreLevel4,
+	},
+	ScoreOutOfScope: {
+		ScoreLevel1: ScoreOutOfScope,
+		ScoreLevel2: ScoreOutOfScope,
+		ScoreLevel3: ScoreOutOfScope,
+		ScoreLevel4: ScoreOutOfScope,
+	},
 }
 
 // CombineComplexity looks up the combined migration complexity score for the
-// given OS and disk complexity scores. Returns 0 for any unmapped combination.
+// given OS and disk complexity scores. Returns ScoreUnsupported for any unmapped combination.
 func CombineComplexity(osScore, diskScore Score) Score {
 	if inner, ok := ComplexityMatrix[osScore]; ok {
 		return inner[diskScore]
 	}
-	return 0
+	return ScoreUnsupported
 }
 
 // ClassifyOS returns the numeric complexity score for the given OS name by
 // checking whether each key in OSDifficultyScores appears as a case-insensitive
-// substring of osName. Returns 0 if no key matches (unknown).
+// substring of osName. Returns ScoreUnsupported if no key matches.
 func ClassifyOS(osName string) Score {
 	normalized := strings.ToLower(osName)
 	for keyword, score := range OSDifficultyScores {
@@ -184,11 +228,11 @@ func ClassifyOS(osName string) Score {
 			return score
 		}
 	}
-	return 0
+	return ScoreUnsupported
 }
 
 // ScoreDiskTierLabel returns the numeric score for an inventory disk tier label.
-// Returns 0 if the label is not in DiskSizeScores.
+// Returns ScoreUnsupported if the label is not in DiskSizeScores.
 func ScoreDiskTierLabel(label string) Score {
 	return DiskSizeScores[label]
 }
@@ -199,10 +243,10 @@ func ScoreDiskTierLabel(label string) Score {
 func DiskSizeRangeRatings() map[string]Score {
 	// Only return entries for the new TiB-labelled complexity tiers
 	return map[string]Score{
-		"0-10TiB":  1,
-		"10-20TiB": 2,
-		"20-50TiB": 3,
-		"50+TiB":   4,
+		"0-10TiB":  ScoreLevel1,
+		"10-20TiB": ScoreLevel2,
+		"20-50TiB": ScoreLevel3,
+		"50+TiB":   ScoreLevel4,
 	}
 }
 
@@ -240,8 +284,8 @@ type DiskComplexityEntry struct {
 }
 
 // OSBreakdown classifies each OS entry by numeric score and returns a slice
-// of OSDifficultyEntry in canonical score order (0–4).
-// All five scores are always present; absent scores carry VMCount == 0.
+// of OSDifficultyEntry in canonical OSScores order.
+// All six scores are always present; absent scores carry VMCount == 0.
 func OSBreakdown(osEntries []VMOsEntry) []OSDifficultyEntry {
 	counts := make(map[Score]int)
 	for _, entry := range osEntries {
@@ -261,7 +305,8 @@ type OSNameEntry struct {
 	VMCount int
 }
 
-// OSNameBreakdown returns one OSNameEntry per distinct OS name in osEntries.
+// OSNameBreakdown returns one OSNameEntry per distinct OS name in osEntries,
+// sorted by canonical score order and then by name.
 func OSNameBreakdown(osEntries []VMOsEntry) []OSNameEntry {
 	result := make([]OSNameEntry, len(osEntries))
 	for i, e := range osEntries {
@@ -273,7 +318,7 @@ func OSNameBreakdown(osEntries []VMOsEntry) []OSNameEntry {
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].Score != result[j].Score {
-			return result[i].Score < result[j].Score
+			return slices.Index(OSScores, result[i].Score) < slices.Index(OSScores, result[j].Score)
 		}
 		return result[i].Name < result[j].Name
 	})
@@ -297,7 +342,7 @@ func OSRatings(osEntries []VMOsEntry) map[string]Score {
 func DiskBreakdown(tiers []DiskTierInput) []DiskComplexityEntry {
 	byScore := make(map[Score]DiskTierInput)
 	for _, t := range tiers {
-		if s := ScoreDiskTierLabel(t.Label); s != 0 {
+		if s := ScoreDiskTierLabel(t.Label); s != ScoreUnsupported {
 			byScore[s] = t
 		}
 	}
